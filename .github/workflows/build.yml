@@ -29,7 +29,7 @@ jobs:
           plugins {
               id 'net.fabricmc.fabric-loom' version '1.19.4'
           }
-          version = '1.0.0'
+          version = '1.5.0'
           dependencies {
               minecraft 'com.mojang:minecraft:26.3'
               implementation 'net.fabricmc:fabric-loader:0.20.1'
@@ -41,7 +41,7 @@ jobs:
           {
             "schemaVersion": 1,
             "id": "invisreminder",
-            "version": "1.0.0",
+            "version": "1.5.0",
             "name": "Invis Reminder",
             "environment": "client",
             "entrypoints": { "client": ["invis.InvisReminder"] },
@@ -53,27 +53,46 @@ jobs:
 
           import net.fabricmc.api.ClientModInitializer;
           import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+          import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+          import net.minecraft.client.Minecraft;
+          import net.minecraft.resources.Identifier;
           import net.minecraft.sounds.SoundEvents;
           import net.minecraft.world.effect.MobEffectInstance;
           import net.minecraft.world.effect.MobEffects;
 
           public class InvisReminder implements ClientModInitializer {
-              private int last = 0; // ticks left on the previous check
+              private boolean alarm = false; // on from 60s left until a new potion
+              private int wait = 0;
+              private String popup = "";
 
               @Override
               public void onInitializeClient() {
+                  HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("invisreminder", "popup"), (graphics, delta) -> {
+                      if (!alarm) return;
+                      var font = Minecraft.getInstance().font;
+                      int width = font.width(popup) + 12;
+                      int x = graphics.guiWidth() - width - 4;
+                      int y = graphics.guiHeight() / 2 - 10;
+                      graphics.fill(x, y, x + width, y + 20, 0xCC000000);
+                      graphics.text(font, popup, x + 6, y + 6, 0xFFFF5555, true);
+                  });
                   ClientTickEvents.END_CLIENT_TICK.register(client -> {
-                      if (client.player == null) { last = 0; return; }
+                      // stop when you leave the world or die
+                      if (client.player == null || !client.player.isAlive()) { alarm = false; return; }
                       MobEffectInstance e = client.player.getEffect(MobEffects.INVISIBILITY);
-                      if (e == null || e.isInfiniteDuration()) { last = 0; return; }
-                      int now = e.getDuration();
-                      // 20 ticks = 1 second: ping at 60, 30 and 10 seconds
-                      for (int mark : new int[] {1200, 600, 200}) {
-                          if (last > mark && now <= mark) {
-                              client.player.playSound(SoundEvents.NOTE_BLOCK_PLING.value(), 1.0f, 1.0f);
-                          }
+                      int left = e == null ? 0 : e.getDuration();
+                      if (e != null && (e.isInfiniteDuration() || left > 1200)) { alarm = false; return; }
+                      if (e != null && !alarm) { // one explosion when the countdown starts
+                      alarm = true;
+                      wait = 19;
+                      client.player.playSound(SoundEvents.GENERIC_EXPLODE.value(), 1.0f, 1.0f);
+                  }
+                      if (!alarm) return;
+                      popup = left > 0 ? "Invisibility ends in " + ((left + 19) / 20) + "s!" : "DRINK INVIS POTION NOW!";
+                      if (wait-- <= 0) { // then a pling every second
+                          client.player.playSound(SoundEvents.NOTE_BLOCK_PLING.value(), 1.0f, 1.5f);
+                          wait = 19;
                       }
-                      last = now;
                   });
               }
           }
