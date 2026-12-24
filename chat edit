@@ -1,0 +1,39 @@
+package chattweaks;
+
+import java.util.Locale;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
+import net.minecraft.network.chat.Component;
+
+public class ChatTweaks implements ClientModInitializer {
+    // ===== EDIT THESE =====
+    static final String[] HIDE = {"joined the game", "discord.gg"}; // use small letters
+    static final int GOT_MONEY = 0x55FF55;   // green
+    static final int SENT_MONEY = 0xFFAA00;  // orange
+    // ======================
+
+    @Override
+    public void onInitializeClient() {
+        ClientReceiveMessageEvents.ALLOW_GAME.register((message, overlay) -> overlay || !hidden(message));
+        ClientReceiveMessageEvents.ALLOW_CHAT.register((message, signed, sender, type, time) -> !hidden(message));
+        ClientReceiveMessageEvents.MODIFY_GAME.register((message, overlay) -> {
+            if (overlay) return message;
+            String text = message.getString().toLowerCase(Locale.ROOT);
+            if (text.contains("paid you")) return color(message, GOT_MONEY);
+            if (text.contains("you paid")) return color(message, SENT_MONEY);
+            return message;
+        });
+    }
+
+    static Component color(Component message, int rgb) {
+        return Component.literal(message.getString()).withStyle(style -> style.withColor(rgb));
+    }
+
+    static boolean hidden(Component message) {
+        String text = message.getString().toLowerCase(Locale.ROOT);
+        for (String word : HIDE) {
+            if (text.contains(word)) return true;
+        }
+        return false;
+    }
+}
