@@ -1,0 +1,85 @@
+name: Build Invis Reminder
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.9.2'
+      - name: Write mod files
+        run: |
+          mkdir -p src/main/java/invis src/main/resources
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  maven { url = 'https://maven.fabricmc.net/' }
+                  gradlePluginPortal()
+              }
+          }
+          rootProject.name = 'invis-reminder'
+          EOF
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'net.fabricmc.fabric-loom' version '1.19.4'
+          }
+          version = '1.0.0'
+          dependencies {
+              minecraft 'com.mojang:minecraft:26.3'
+              implementation 'net.fabricmc:fabric-loader:0.20.1'
+              implementation 'net.fabricmc.fabric-api:fabric-api:0.166.2+26.3'
+          }
+          tasks.withType(JavaCompile).configureEach { options.release = 25 }
+          EOF
+          cat > src/main/resources/fabric.mod.json <<'EOF'
+          {
+            "schemaVersion": 1,
+            "id": "invisreminder",
+            "version": "1.0.0",
+            "name": "Invis Reminder",
+            "environment": "client",
+            "entrypoints": { "client": ["invis.InvisReminder"] },
+            "depends": { "minecraft": "26.3", "fabric-api": "*" }
+          }
+          EOF
+          cat > src/main/java/invis/InvisReminder.java <<'EOF'
+          package invis;
+
+          import net.fabricmc.api.ClientModInitializer;
+          import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+          import net.minecraft.sounds.SoundEvents;
+          import net.minecraft.world.effect.MobEffectInstance;
+          import net.minecraft.world.effect.MobEffects;
+
+          public class InvisReminder implements ClientModInitializer {
+              private int last = 0; // ticks left on the previous check
+
+              @Override
+              public void onInitializeClient() {
+                  ClientTickEvents.END_CLIENT_TICK.register(client -> {
+                      if (client.player == null) { last = 0; return; }
+                      MobEffectInstance e = client.player.getEffect(MobEffects.INVISIBILITY);
+                      if (e == null || e.isInfiniteDuration()) { last = 0; return; }
+                      int now = e.getDuration();
+                      // 20 ticks = 1 second: ping at 60, 30 and 10 seconds
+                      for (int mark : new int[] {1200, 600, 200}) {
+                          if (last > mark && now <= mark) {
+                              client.player.playSound(SoundEvents.NOTE_BLOCK_PLING.value(), 1.0f, 1.0f);
+                          }
+                      }
+                      last = now;
+                  });
+              }
+          }
+          EOF
+      - run: gradle build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: invis-reminder
+          path: build/libs/*.jar
